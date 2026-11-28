@@ -1,6 +1,7 @@
 import os
+from pathlib import Path
+
 import certifi
-from dotenv import load_dotenv
 
 # ---Audomate SSL Fix for python Environment---
 
@@ -10,15 +11,17 @@ if ssl_cert and not os.path.exists(ssl_cert):
 elif not ssl_cert:
     os.environ['SSL_CERT_FILE'] = certifi.where()
 #----------------------------------------------------
-load_dotenv()
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+    model_config = SettingsConfigDict(
+        env_file=Path(__file__).resolve().parents[1] / ".env",
+        env_file_encoding="utf-8",
+    )
 
     GROQ_API_KEY: str
     PINECONE_API_KEY: str
-    TAVILY_API_KEY: str
+    TAVILY_API_KEY: str | None = None
     PINECONE_INDEX: str = "medical-agent-local-embeddings"
     LOCAL_EMBED_MODEL: str = "sentence-transformers/all-MiniLM-L6-v2"
     GROQ_CHAT_MODEL: str = "qwen/qwen3.8-27b"

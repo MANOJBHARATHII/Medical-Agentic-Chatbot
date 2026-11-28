@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app import agent
+from app import knowledge
 from app.config import settings
 
 
@@ -110,6 +111,54 @@ class AgentWorkflowTests(unittest.TestCase):
 
         with self.assertRaisesRegex(RuntimeError, "invalid shape"):
             agent.respond([{"role": "user", "content": "A health question"}])
+
+
+class KnowledgeTests(unittest.TestCase):
+    def test_client_returns_pinecone_and_groq_clients(self):
+        knowledge.client.cache_clear()
+        self.addCleanup(knowledge.client.cache_clear)
+
+        with (
+            patch("app.knowledge.pinecone.Pinecone") as pinecone_client,
+            patch("app.knowledge.Groq") as groq_client,
+        ):
+            result = knowledge.client()
+
+        self.assertEqual(result, (pinecone_client.return_value, groq_client.return_value))
+        pinecone_client.assert_called_once_with(api_key=settings.PINECONE_API_KEY)
+        groq_client.assert_called_once_with(api_key=settings.GROQ_API_KEY)
+
+    def test_creates_index_using_configured_embedding_dimension(self):
+        pinecone_client = Mock()
+        pinecone_client.has_index.return_value = False
+        embedding_model = Mock()
+        embedding_model.get_sentence_embedding_dimension.return_value = 384
+        serverless_spec = object()
+
+        with (
+            patch("app.knowledge.client", return_value=(pinecone_client, None)),
+            patch("app.knowledge.embedding_model", return_value=embedding_model),
+            patch("app.knowledge.pinecone.ServerlessSpec", return_value=serverless_spec),
+        ):
+            result = knowledge.ensure_index()
+
+        self.assertIs(result, pinecone_client.Index.return_value)
+        pinecone_client.create_index.assert_called_once_with(
+            name=settings.PINECONE_INDEX,
+            dimension=384,
+            metric="cosine",
+            spec=serverless_spec,
+        )
+
+    def test_embed_returns_local_model_vectors(self):
+        embedding_model = Mock()
+        embedding_model.encode.return_value.tolist.return_value = [[0.1, 0.2]]
+
+        with patch("app.knowledge.embedding_model", return_value=embedding_model):
+            vectors = knowledge.embed(["a medical question"])
+
+        self.assertEqual(vectors, [[0.1, 0.2]])
+        embedding_model.encode.assert_called_once_with(["a medical question"])
 
 
 if __name__ == "__main__":
